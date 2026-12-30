@@ -3,11 +3,10 @@
 #include "profiles.h"
 #include "ring.h"
 
-// Dreimal tippen: Profil, Luftdruck, Entfernung, Winkel, Zusammenfassung der Reihe nach. Zweimal tippen: nur Winkel.
-// Im Ablauf: tippen oder nach rechts wischen = weiter, nach links wischen = zurück.
-// Die Zusammenfassung bestätigt nur ein Wisch, damit ein Tipper zu viel sie nicht überspringt.
-// Sonst stellt der Ring die Entfernung und langes Drücken wählt das nächste Profil.
-enum class Step { SHOOT, PROFILE, PRESSURE, DISTANCE, ANGLE, SUMMARY };
+// Schussanzeige: Ring = Entfernung, lang drücken = nächstes Profil, dreimal tippen = Liste, zweimal = Liste beim Winkel.
+// Liste: wischen wählt die Zeile, der Ring stellt ihren Wert, tippen = fertig.
+enum class Row { PROFILE, PRESSURE, DISTANCE, ANGLE, BRIGHTNESS, DONE };
+static const int ROW_COUNT = 6;
 
 struct Range {
   int min, max, slow, fast;
@@ -15,18 +14,20 @@ struct Range {
 static const Range PRESSURE_RANGE = {600, 1060, 1, 10};
 static const Range DISTANCE_RANGE = {50, 1000, 10, 50};
 static const Range ANGLE_RANGE = {-60, 60, 1, 5};
+static const Range BRIGHTNESS_RANGE = {0, 2, 1, 1};  // dunkel, mittel, hell
 
 static const float DETENT_DEG = 12;
-static const float PROFILE_DETENT_DEG = 36;  // wenige Profile, sonst springt man leicht vorbei
+static const float COARSE_DETENT_DEG = 36;  // bei wenigen Möglichkeiten, sonst springt man leicht vorbei
 
 struct Controls {
-  Step step = Step::SHOOT;
-  bool setup = false;  // ganzer Ablauf, nicht nur der Winkel
+  bool listOpen = false;
+  Row row = Row::PROFILE;
   int profile = 0;
   int pressure = 0;
   bool pressureSet = false;  // von Hand gestellt: gilt für den Ort und bleibt beim Profilwechsel
   int distance = 200;
   int angle = 0;
+  int brightness = BRIGHTNESS_RANGE.max;  // wird nicht gespeichert: Neustart macht immer hell
 
   void selectProfile(int index) {
     profile = index;
@@ -34,50 +35,54 @@ struct Controls {
   }
 
   // Beim Winkelmessen bleibt die Anzeige stehen: nach unten gekippt würde sie sich sonst umdrehen und das Vorzeichen mit
-  bool mayRotate() const { return step != Step::ANGLE; }
+  bool mayRotate() const { return !angleSelected(); }
 
-  float detentDeg() const { return step == Step::PROFILE ? PROFILE_DETENT_DEG : DETENT_DEG; }
+  bool angleSelected() const { return listOpen && row == Row::ANGLE; }
+
+  bool ringActive() const { return !listOpen || row != Row::DONE; }
+
+  float detentDeg() const {
+    bool coarse = listOpen && (row == Row::PROFILE || row == Row::BRIGHTNESS);
+    return coarse ? COARSE_DETENT_DEG : DETENT_DEG;
+  }
 
   void taps(int count) {
-    if (step == Step::SHOOT) {
-      setup = count >= 3;
-      if (count == 2) step = Step::ANGLE;
-      if (setup) step = Step::PROFILE;
+    if (listOpen) {
+      listOpen = false;
       return;
     }
-    if (step != Step::SUMMARY) next();
+    if (count < 2) return;
+    listOpen = true;
+    row = count == 2 ? Row::ANGLE : Row::PROFILE;
   }
 
-  void next() {
-    bool last = step == Step::SUMMARY || (step == Step::ANGLE && !setup);
-    step = last ? Step::SHOOT : (Step)((int)step + 1);
-  }
-
-  // Vor dem ersten Schritt liegt die Schussanzeige
-  void back() { step = setup ? (Step)((int)step - 1) : Step::SHOOT; }
-
+  // Die Liste folgt dem Finger: nach oben gewischt kommt die nächste Zeile
   void swipe(Swipe direction) {
-    if (step == Step::SHOOT) return;
-    if (direction == Swipe::RIGHT) next();
-    if (direction == Swipe::LEFT) back();
+    if (!listOpen) return;
+    if (direction == Swipe::UP && row != Row::DONE) row = (Row)((int)row + 1);
+    if (direction == Swipe::DOWN && row != Row::PROFILE) row = (Row)((int)row - 1);
   }
 
   void hold(int measuredDeg) {
-    if (step == Step::SHOOT) selectProfile((profile + 1) % PROFILE_COUNT);
-    if (step == Step::ANGLE) angle = limited(measuredDeg, ANGLE_RANGE);
+    if (!listOpen) selectProfile((profile + 1) % PROFILE_COUNT);
+    if (angleSelected()) angle = limited(measuredDeg, ANGLE_RANGE);
   }
 
   void turn(const Turn &t) {
-    switch (step) {
-      case Step::PROFILE: selectProfile(((profile + t.detents) % PROFILE_COUNT + PROFILE_COUNT) % PROFILE_COUNT); break;
-      case Step::PRESSURE:
+    if (!listOpen) {
+      distance = turned(distance, DISTANCE_RANGE, t);
+      return;
+    }
+    switch (row) {
+      case Row::PROFILE: selectProfile(((profile + t.detents) % PROFILE_COUNT + PROFILE_COUNT) % PROFILE_COUNT); break;
+      case Row::PRESSURE:
         pressure = turned(pressure, PRESSURE_RANGE, t);
         pressureSet = true;
         break;
-      case Step::ANGLE: angle = turned(angle, ANGLE_RANGE, t); break;
-      case Step::SUMMARY: break;
-      case Step::SHOOT:
-      case Step::DISTANCE: distance = turned(distance, DISTANCE_RANGE, t); break;
+      case Row::DISTANCE: distance = turned(distance, DISTANCE_RANGE, t); break;
+      case Row::ANGLE: angle = turned(angle, ANGLE_RANGE, t); break;
+      case Row::BRIGHTNESS: brightness = turned(brightness, BRIGHTNESS_RANGE, t); break;
+      case Row::DONE: break;
     }
   }
 

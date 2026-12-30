@@ -41,64 +41,60 @@ static void testDot() {
   assert(ring.dotDeg > 90);
 }
 
-static void testSetup() {
+static void testList() {
   Controls c;
   c.selectProfile(0);
   c.taps(1);
-  assert(c.step == Step::SHOOT);  // einmal tippen tut nichts
+  assert(!c.listOpen);  // einmal tippen tut nichts
+  c.swipe(Swipe::UP);
+  assert(c.row == Row::PROFILE);  // Wischen wirkt nur in der Liste
   c.taps(3);
-  assert(c.step == Step::PROFILE && c.setup);
+  assert(c.listOpen && c.row == Row::PROFILE);
+  c.swipe(Swipe::DOWN);
+  assert(c.row == Row::PROFILE);  // Anfang der Liste
   drag(c, 0, 75, 60);
   assert(c.profile == 2 && c.pressure == 850);  // Luftdruck vom Einschießen des neuen Profils
   drag(c, 0, -111, 60);
   assert(c.profile == 3);  // rückwärts über den Anfang hinaus
-  c.taps(1);
-  assert(c.step == Step::PRESSURE);
+  c.swipe(Swipe::UP);
+  assert(c.row == Row::PRESSURE);
   drag(c, 0, 63, 60);
   assert(c.pressure == 855);
-  c.taps(1);
-  assert(c.step == Step::DISTANCE);
+  c.hold(5);
+  assert(c.profile == 3 && c.angle == 0);  // lang drücken wirkt nur beim Winkel
+  c.swipe(Swipe::UP);
+  assert(c.row == Row::DISTANCE && c.mayRotate());
   drag(c, 0, 63, 60);
   assert(c.distance == 250);
-  c.taps(1);
-  assert(c.step == Step::ANGLE);
+  c.swipe(Swipe::UP);
+  assert(c.row == Row::ANGLE && !c.mayRotate());
   drag(c, 0, -63, 60);
   assert(c.angle == -5);
   c.hold(17);
   assert(c.angle == 17);
-  c.taps(1);
-  assert(c.step == Step::SUMMARY && c.mayRotate());
-  c.taps(1);
-  c.hold(5);
+  c.swipe(Swipe::UP);
+  assert(c.row == Row::BRIGHTNESS && c.mayRotate());
+  drag(c, 0, -30, 60);
+  assert(c.brightness == 2);  // kleine Bewegung verstellt nichts
+  drag(c, 0, -39, 60);
+  assert(c.brightness == 1);
+  drag(c, 0, -300, 600);
+  assert(c.brightness == 0);
+  c.swipe(Swipe::UP);
+  c.swipe(Swipe::UP);
+  assert(c.row == Row::DONE && c.mayRotate() && !c.ringActive());  // Ende der Liste
   drag(c, 0, 63, 60);
-  assert(c.step == Step::SUMMARY && c.profile == 3 && c.pressure == 855 && c.distance == 250 && c.angle == 17);
-  c.swipe(Swipe::LEFT);
-  assert(c.step == Step::ANGLE);  // zurück zum Ändern
-  c.swipe(Swipe::RIGHT);
-  c.swipe(Swipe::RIGHT);
-  assert(c.step == Step::SHOOT);
+  c.hold(3);
+  assert(c.profile == 3 && c.distance == 250 && c.angle == 17);
+  c.swipe(Swipe::DOWN);
+  assert(c.row == Row::BRIGHTNESS);
+  c.swipe(Swipe::UP);
+  c.taps(1);
+  assert(!c.listOpen && c.mayRotate() && c.ringActive());
   drag(c, 0, 63, 60);
   assert(c.distance == 300 && c.angle == 17 && c.pressure == 855 && c.profile == 3);
   c.hold(0);
   assert(c.profile == 0 && c.pressure == 855 && c.angle == 17);  // eigener Luftdruck bleibt
-}
-
-static void testBack() {
-  Controls c;
-  c.swipe(Swipe::RIGHT);
-  assert(c.step == Step::SHOOT);  // Wischen wirkt nur im Ablauf
-  c.taps(3);
-  c.swipe(Swipe::RIGHT);
-  c.swipe(Swipe::RIGHT);
-  assert(c.step == Step::DISTANCE);
-  c.swipe(Swipe::LEFT);
-  assert(c.step == Step::PRESSURE);
-  c.swipe(Swipe::LEFT);
-  c.swipe(Swipe::LEFT);
-  assert(c.step == Step::SHOOT);
-  c.taps(2);
-  c.swipe(Swipe::LEFT);
-  assert(c.step == Step::SHOOT);
 }
 
 static Swipe swipe(int dx, int dy, int turns, bool inCenter = true) {
@@ -111,26 +107,26 @@ static Swipe swipe(int dx, int dy, int turns, bool inCenter = true) {
 }
 
 static void testSwipe() {
-  assert(swipe(-90, 10, 0) == Swipe::LEFT);
-  assert(swipe(90, -10, 0) == Swipe::RIGHT);
-  assert(swipe(0, 90, 0) == Swipe::NONE);  // senkrecht
-  assert(swipe(63, 0, 0) == Swipe::NONE);  // zu kurz, aber zu weit für einen Tipper
-  assert(swipe(0, 90, 1) == Swipe::RIGHT);
-  assert(swipe(90, 0, 2) == Swipe::LEFT);
-  assert(swipe(0, 90, 3) == Swipe::LEFT);
-  assert(swipe(90, 0, 0, false) == Swipe::NONE);  // im Ring begonnen
+  assert(swipe(10, -90, 0) == Swipe::UP);
+  assert(swipe(-10, 90, 0) == Swipe::DOWN);
+  assert(swipe(90, 0, 0) == Swipe::NONE);  // waagrecht
+  assert(swipe(0, 63, 0) == Swipe::NONE);  // zu kurz, aber zu weit für einen Tipper
+  assert(swipe(90, 0, 1) == Swipe::UP);
+  assert(swipe(0, 90, 2) == Swipe::UP);
+  assert(swipe(90, 0, 3) == Swipe::DOWN);
+  assert(swipe(0, 90, 0, false) == Swipe::NONE);  // im Ring begonnen
 }
 
-static void testAngleOnly() {
+static void testAngleShortcut() {
   Controls c;
   c.hold(17);
   assert(c.angle == 0 && c.profile == 1 && c.pressure == 850);  // lang drücken: nächstes Profil
   c.taps(2);
-  assert(c.step == Step::ANGLE && !c.setup);
+  assert(c.listOpen && c.row == Row::ANGLE);
   drag(c, 0, 63, 60);
   assert(c.angle == 5 && c.distance == 200);
   c.taps(1);
-  assert(c.step == Step::SHOOT);
+  assert(!c.listOpen);
 }
 
 static void tap(CenterPress &p, uint32_t ms) {
@@ -171,10 +167,9 @@ static void testTaps() {
 int main() {
   testRing();
   testDot();
-  testSetup();
-  testBack();
+  testList();
   testSwipe();
-  testAngleOnly();
+  testAngleShortcut();
   testTaps();
   puts("Bedienung: alles ok");
 }

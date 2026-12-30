@@ -15,7 +15,9 @@ static Ring ring;
 static CenterPress center;
 static Controls controls;
 static Tilt tilt;
-static float barrelAngle = 0;  // zum gewählten Profil
+static float barrelAngle = 0;  // zum Profil appliedProfile
+static int appliedProfile = -1;
+static int appliedBrightness = -1;
 
 static bool measureTilt(int *deg) {
   float g[3];
@@ -31,22 +33,34 @@ static void updateRotation() {
 }
 
 static void updateTilt() {
-  if (controls.step != Step::ANGLE) return;
+  if (!controls.angleSelected()) return;
   int deg = 0;
   bool ok = measureTilt(&deg);
   showTilt(deg, ok);
 }
 
+static void applyProfile() {
+  if (controls.profile == appliedProfile) return;
+  appliedProfile = controls.profile;
+  barrelAngle = zeroAngle(PROFILES[appliedProfile]);
+  storage.putInt("profil", appliedProfile);
+}
+
+static void applyBrightness() {
+  static const uint8_t LEVELS[] = {80, 140, 255};  // auch die dunkelste bleibt bei Tag lesbar
+  if (controls.brightness == appliedBrightness) return;
+  appliedBrightness = controls.brightness;
+  setBrightness(LEVELS[appliedBrightness]);
+}
+
 static void updateScreen() {
-  if (controls.step == Step::SUMMARY) {
-    showSummary(controls);
-    return;
-  }
-  if (controls.step != Step::SHOOT) {
-    showStep(controls);
+  applyBrightness();
+  if (controls.listOpen) {
+    showList(controls);
     updateTilt();
     return;
   }
+  applyProfile();
   const Profile &profile = PROFILES[controls.profile];
   Shot shot = solve(profile, barrelAngle, {(float)controls.distance, (float)controls.angle, (float)controls.pressure});
   showShot(controls, shot);
@@ -54,31 +68,20 @@ static void updateScreen() {
                 controls.pressure, toClicks(profile, shot.elevationMrad), shot.dropCm);
 }
 
-static void applyProfile() {
-  barrelAngle = zeroAngle(PROFILES[controls.profile]);
-  storage.putInt("profil", controls.profile);
-}
-
 static void finishTaps(int count) {
-  bool leavesProfile = controls.step == Step::PROFILE;
   controls.taps(count);
-  if (leavesProfile) applyProfile();
   updateScreen();
 }
 
 static void finishSwipe(Swipe direction) {
-  bool leavesProfile = controls.step == Step::PROFILE;
   controls.swipe(direction);
-  if (leavesProfile) applyProfile();
   updateScreen();
 }
 
 static void finishHold() {
   int deg = controls.angle;  // ohne Sensor bleibt der Winkel, wie er ist
   measureTilt(&deg);
-  int before = controls.profile;
   controls.hold(deg);
-  if (controls.profile != before) applyProfile();
   updateScreen();
 }
 
@@ -88,7 +91,7 @@ static void handleTouch() {
   uint32_t now = millis();
   if (readTouch(&x, &y)) {
     misses = 0;
-    if (controls.step != Step::SUMMARY) {  // dort gibt es nichts zu verstellen, der Punkt soll stehen bleiben
+    if (controls.ringActive()) {  // bei "Fertig" soll auch der Punkt stehen bleiben
       Turn turn = ring.touch(x, y, controls.detentDeg(), now);
       if (turn.detents != 0) {
         controls.turn(turn);
@@ -108,7 +111,7 @@ static void handleTouch() {
     Swipe swipe = center.release(tilt.turns, now);
     if (swipe != Swipe::NONE) {
       finishSwipe(swipe);
-      Serial.printf("Wisch nach %s, Schritt %d\n", swipe == Swipe::LEFT ? "links" : "rechts", (int)controls.step);
+      Serial.printf("Wisch nach %s, Zeile %d\n", swipe == Swipe::UP ? "oben" : "unten", (int)controls.row);
     }
   }
   int count = center.finishedTaps(now);
@@ -137,14 +140,14 @@ static void sendScreenshot() {
   free(pixels);
 }
 
-// Fernbedienung zum Prüfen: 1-3 = so oft tippen, + und - = eine Raste, H = lang drücken, < und > = wischen, B = andere App, S = Foto
+// Fernbedienung zum Prüfen: 1-3 = so oft tippen, + und - = eine Raste, H = lang drücken, O und U = nach oben und unten wischen, B = andere App, S = Foto
 static void handleSerial() {
   if (!Serial.available()) return;
   char command = Serial.read();
   if (command >= '1' && command <= '3') finishTaps(command - '0');
   if (command == 'H') finishHold();
-  if (command == '<') finishSwipe(Swipe::LEFT);
-  if (command == '>') finishSwipe(Swipe::RIGHT);
+  if (command == 'O') finishSwipe(Swipe::UP);
+  if (command == 'U') finishSwipe(Swipe::DOWN);
   if (command == '+' || command == '-') {
     controls.turn({command == '+' ? 1 : -1, false});
     updateScreen();
@@ -164,7 +167,6 @@ void setup() {
   storage.begin("ballistik");
   int saved = storage.getInt("profil", 0);
   controls.selectProfile(saved < PROFILE_COUNT ? saved : 0);
-  barrelAngle = zeroAngle(PROFILES[controls.profile]);
   updateScreen();
 }
 

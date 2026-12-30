@@ -2,9 +2,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-enum class Swipe { NONE, LEFT, RIGHT };
+enum class Swipe { NONE, UP, DOWN };
 
-// Tippen, langes Drücken und seitliches Wischen, jeweils in der Mitte begonnen.
+// Tippen, langes Drücken und senkrechtes Wischen, jeweils in der Mitte begonnen.
 struct CenterPress {
   static const uint32_t HOLD_MS = 700;
   static const uint32_t TAP_GAP_MS = 350;  // so lange wird auf den nächsten Tipper gewartet
@@ -54,11 +54,11 @@ struct CenterPress {
 
   Swipe swipeDirection(int quarterTurns) const {
     int dx = lastX - startX, dy = lastY - startY;
-    const int along[] = {dx, dy, -dx, -dy};
-    int right = along[quarterTurns];
-    int across = quarterTurns % 2 == 0 ? dy : dx;
-    if (abs(right) < MIN_SWIPE || abs(right) < 2 * abs(across)) return Swipe::NONE;
-    return right > 0 ? Swipe::RIGHT : Swipe::LEFT;
+    const int along[] = {dy, -dx, -dy, dx};
+    int down = along[quarterTurns];
+    int across = quarterTurns % 2 == 0 ? dx : dy;
+    if (abs(down) < MIN_SWIPE || abs(down) < 2 * abs(across)) return Swipe::NONE;
+    return down > 0 ? Swipe::DOWN : Swipe::UP;
   }
 
   // Anzahl der Tipper, sobald die Folge zu Ende ist, sonst 0
