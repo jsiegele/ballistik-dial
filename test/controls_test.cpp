@@ -44,57 +44,94 @@ static void testDot() {
 static void testList() {
   Controls c;
   c.selectProfile(0);
-  c.taps(1);
-  assert(!c.listOpen);  // einmal tippen tut nichts
-  c.swipe(Swipe::UP);
-  assert(c.row == Row::PROFILE);  // Wischen wirkt nur in der Liste
-  c.taps(3);
-  assert(c.listOpen && c.row == Row::PROFILE);
-  c.swipe(Swipe::DOWN);
-  assert(c.row == Row::PROFILE);  // Anfang der Liste
+  c.taps(1, 0);
+  c.scroll(-80);
+  assert(c.page == Page::SHOOT && c.row == Row::PROFILE);  // einmal tippen und Ziehen tun nichts
+  c.taps(3, 0);
+  assert(c.page == Page::LIST && !c.ringActive());
   drag(c, 0, 75, 60);
-  assert(c.profile == 2 && c.pressure == 850);  // Luftdruck vom Einschießen des neuen Profils
-  drag(c, 0, -111, 60);
-  assert(c.profile == 3);  // rückwärts über den Anfang hinaus
-  c.swipe(Swipe::UP);
-  assert(c.row == Row::PRESSURE);
+  c.hold(9);
+  assert(c.profile == 0 && c.angle == 0);  // in der Liste verstellt sich nichts
+  c.scroll(80);
+  assert(c.row == Row::PROFILE);  // Anfang
+  c.scroll(-56);
+  assert(c.row == Row::PRESSURE);  // kürzestes Ziehen: eine Zeile
+  c.scroll(-250);
+  assert(c.row == Row::ANGLE);  // weit gezogen: mehrere
+  c.scroll(-400);
+  assert(c.row == Row::DONE);  // Ende
+  c.taps(1, 90);
+  assert(c.page == Page::LIST);  // unter der letzten Zeile ist nichts
+  c.taps(1, -90);
+  assert(c.editing(Row::BRIGHTNESS));  // auf die Nachbarzeile getippt
+  c.swipeSideways();
+  c.scroll(-80);
+  c.taps(1, 0);
+  assert(c.page == Page::SUMMARY);  // Fertig
+  c.taps(1, 0);
+  assert(c.page == Page::SHOOT);
+  c.swipeSideways();
+  assert(c.page == Page::SHOOT);
+  c.taps(3, 0);
+  c.swipeSideways();
+  assert(c.editing(Row::PROFILE));  // Wischen öffnet wie Tippen
+  c.taps(1, 0);
+  assert(c.page == Page::LIST);  // Tippen bestätigt wie Wischen
+  c.scroll(-500);
+  c.swipeSideways();
+  assert(c.page == Page::SUMMARY);
+  c.swipeSideways();
+  assert(c.page == Page::SHOOT);
+}
+
+static void testEdit() {
+  Controls c;
+  c.taps(3, 0);
+  c.taps(1, 0);
+  assert(c.editing(Row::PROFILE) && c.ringActive() && c.scrollable());
+  drag(c, 0, 39, 60);
+  assert(c.profile == 1 && c.pressure == 850);  // Luftdruck vom Einschießen des neuen Profils
+  drag(c, 0, 360, 60);
+  assert(c.profile == 2);  // am Ende bleibt es stehen
+  c.scroll(80);
+  assert(c.editing(Row::PROFILE) && c.profile == 1);  // blättern wie in der Liste
+  c.scroll(80);
+  c.scroll(80);
+  assert(c.profile == 0);
+  c.taps(1, -90);
+  assert(c.editing(Row::PROFILE) && c.profile == 0);  // darüber ist nichts
+  c.taps(1, 140);
+  assert(c.page == Page::LIST && c.row == Row::PROFILE && c.profile == 2);  // antippen wählt und bestätigt
+  c.openRow((int)Row::PRESSURE);
   drag(c, 0, 63, 60);
-  assert(c.pressure == 855);
   c.hold(5);
-  assert(c.profile == 3 && c.angle == 0);  // lang drücken wirkt nur beim Winkel
-  c.swipe(Swipe::UP);
-  assert(c.row == Row::DISTANCE && c.mayRotate());
+  assert(c.pressure == 855 && c.profile == 2 && c.angle == 0);  // lang drücken wirkt nur beim Winkel
+  c.swipeSideways();
+  c.openRow((int)Row::TEMPERATURE);
+  drag(c, 0, -273, 60);
+  assert(c.temperature == -7);
+  drag(c, 0, -720, 600);
+  assert(c.temperature == -30);
+  c.swipeSideways();
+  c.openRow((int)Row::DISTANCE);
   drag(c, 0, 63, 60);
-  assert(c.distance == 250);
-  c.swipe(Swipe::UP);
-  assert(c.row == Row::ANGLE && !c.mayRotate());
-  drag(c, 0, -63, 60);
-  assert(c.angle == -5);
-  c.hold(17);
-  assert(c.angle == 17);
-  c.swipe(Swipe::UP);
-  assert(c.row == Row::BRIGHTNESS && c.mayRotate());
+  assert(c.distance == 250 && c.mayRotate());
+  c.swipeSideways();
+  c.openRow((int)Row::BRIGHTNESS);
   drag(c, 0, -30, 60);
   assert(c.brightness == 2);  // kleine Bewegung verstellt nichts
   drag(c, 0, -39, 60);
   assert(c.brightness == 1);
   drag(c, 0, -300, 600);
   assert(c.brightness == 0);
-  c.swipe(Swipe::UP);
-  c.swipe(Swipe::UP);
-  assert(c.row == Row::DONE && c.mayRotate() && !c.ringActive());  // Ende der Liste
+  c.swipeSideways();
+  c.openRow((int)Row::DONE);
+  c.taps(1, 0);
+  assert(c.page == Page::SHOOT);
   drag(c, 0, 63, 60);
-  c.hold(3);
-  assert(c.profile == 3 && c.distance == 250 && c.angle == 17);
-  c.swipe(Swipe::DOWN);
-  assert(c.row == Row::BRIGHTNESS);
-  c.swipe(Swipe::UP);
-  c.taps(1);
-  assert(!c.listOpen && c.mayRotate() && c.ringActive());
-  drag(c, 0, 63, 60);
-  assert(c.distance == 300 && c.angle == 17 && c.pressure == 855 && c.profile == 3);
-  c.hold(0);
-  assert(c.profile == 0 && c.pressure == 855 && c.angle == 17);  // eigener Luftdruck bleibt
+  assert(c.distance == 300);
+  c.selectProfile(0);
+  assert(c.pressure == 855 && c.temperature == -30);  // eigene Werte bleiben
 }
 
 static Swipe swipe(int dx, int dy, int turns, bool inCenter = true) {
@@ -107,26 +144,51 @@ static Swipe swipe(int dx, int dy, int turns, bool inCenter = true) {
 }
 
 static void testSwipe() {
-  assert(swipe(10, -90, 0) == Swipe::UP);
-  assert(swipe(-10, 90, 0) == Swipe::DOWN);
-  assert(swipe(90, 0, 0) == Swipe::NONE);  // waagrecht
-  assert(swipe(0, 63, 0) == Swipe::NONE);  // zu kurz, aber zu weit für einen Tipper
-  assert(swipe(90, 0, 1) == Swipe::UP);
-  assert(swipe(0, 90, 2) == Swipe::UP);
-  assert(swipe(90, 0, 3) == Swipe::DOWN);
+  assert(swipe(10, -90, 0) == Swipe::VERTICAL);
+  assert(swipe(0, 57, 0) == Swipe::VERTICAL);
+  assert(swipe(90, 10, 0) == Swipe::SIDEWAYS);
+  assert(swipe(-90, 10, 2) == Swipe::SIDEWAYS);
+  assert(swipe(63, 0, 0) == Swipe::NONE);  // zu kurz, aber zu weit für einen Tipper
+  assert(swipe(90, 60, 0) == Swipe::NONE);  // schräg
+  assert(swipe(90, 0, 1) == Swipe::VERTICAL);
+  assert(swipe(0, 90, 3) == Swipe::SIDEWAYS);
   assert(swipe(0, 90, 0, false) == Swipe::NONE);  // im Ring begonnen
+  assert(toView(0, 90, 0).down == 90 && toView(-90, 0, 1).down == 90);
+  assert(toView(0, -90, 2).down == 90 && toView(90, 0, 3).down == 90);
+}
+
+static void testSummary() {
+  Controls c;
+  c.hold(17);
+  assert(c.page == Page::SUMMARY && c.angle == 0 && c.profile == 0);
+  drag(c, 0, 63, 60);
+  c.scroll(-80);
+  assert(c.page == Page::SUMMARY && c.distance == 200);  // hier verstellt sich nichts
+  c.taps(1, 0);
+  assert(c.page == Page::SHOOT);
+  c.hold(17);
+  c.swipeSideways();
+  assert(c.page == Page::SHOOT);
+  c.taps(3, 0);
+  c.openRow((int)Row::PRESSURE);
+  c.swipeSideways();
+  c.openRow((int)Row::DONE);
+  c.taps(1, 0);
+  c.hold(0);
+  c.taps(2, 0);
+  assert(c.page == Page::SHOOT);  // nach einem Besuch in der Liste ebenso
 }
 
 static void testAngleShortcut() {
   Controls c;
-  c.hold(17);
-  assert(c.angle == 0 && c.profile == 1 && c.pressure == 850);  // lang drücken: nächstes Profil
-  c.taps(2);
-  assert(c.listOpen && c.row == Row::ANGLE);
+  c.taps(2, 0);
+  assert(c.editing(Row::ANGLE) && !c.mayRotate());
   drag(c, 0, 63, 60);
   assert(c.angle == 5 && c.distance == 200);
-  c.taps(1);
-  assert(!c.listOpen);
+  c.hold(17);
+  assert(c.angle == 17);
+  c.swipeSideways();
+  assert(c.page == Page::SHOOT && c.mayRotate());  // ohne Umweg über die Liste
 }
 
 static void tap(CenterPress &p, uint32_t ms) {
@@ -168,7 +230,9 @@ int main() {
   testRing();
   testDot();
   testList();
+  testEdit();
   testSwipe();
+  testSummary();
   testAngleShortcut();
   testTaps();
   puts("Bedienung: alles ok");

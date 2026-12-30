@@ -1,5 +1,6 @@
 #include "screen.h"
 #include <lvgl.h>
+#include <initializer_list>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,7 +16,13 @@ static const float TRANSONIC_MACH = 1.2f;  // darunter wird die Rechnung ungenau
 
 static lv_obj_t *dot;
 static lv_obj_t *shotPage, *profileBadge, *distanceLabel, *clicksLabel, *directionLabel, *detailLabel, *basisLabel;
-static lv_obj_t *listPage, *rowLabels[ROW_COUNT], *nameLabel, *valueLabel, *hintLabel;
+static_assert(PROFILE_COUNT <= ROW_COUNT, "Profile nutzen die Zeilen der Liste mit");
+static lv_obj_t *listPage, *rowNames[ROW_COUNT], *rowValues[ROW_COUNT];
+static lv_obj_t *editPage, *titleLabel, *wordLabel, *numberLabel, *unitLabel, *hintLabel;
+static lv_obj_t *summaryPage, *summaryProfile, *summaryValues;
+
+static const char *NAMES[] = {"Profil", "Luftdruck", "Temperatur", "Entfernung", "Winkel", "Helligkeit", "Fertig"};
+static const char *BRIGHTNESS_NAMES[] = {"dunkel", "mittel", "hell"};
 
 static lv_obj_t *addCircle(int size) {
   lv_obj_t *circle = lv_obj_create(lv_scr_act());
@@ -55,11 +62,30 @@ static void buildShotPage() {
 
 static void buildListPage() {
   listPage = addCircle(374);
-  for (lv_obj_t *&label : rowLabels) label = addLabel(listPage, &text_20, GREY, 0);
-  nameLabel = addLabel(listPage, &text_28, WHITE, -44);
-  valueLabel = addLabel(listPage, &text_48, AMBER, 0);
-  hintLabel = addLabel(listPage, &text_20, GREY, 0);
-  lv_obj_align(hintLabel, LV_ALIGN_TOP_MID, 0, 374 / 2 + 30);  // wächst nach unten, beim Winkel zweizeilig
+  for (int i = 0; i < ROW_COUNT; i++) {
+    rowNames[i] = addLabel(listPage, &text_20, GREY, 0);
+    rowValues[i] = addLabel(listPage, &text_28, GREY, 0);
+  }
+}
+
+static const char *CONFIRM_HINT = "tippen / wischen = OK";
+
+static void buildEditPage() {
+  editPage = addCircle(374);
+  titleLabel = addLabel(editPage, &text_28, WHITE, -118);
+  wordLabel = addLabel(editPage, &text_48, AMBER, -24);
+  numberLabel = addLabel(editPage, &digits_120, AMBER, -24);
+  unitLabel = addLabel(editPage, &text_28, AMBER, 46);
+  hintLabel = addLabel(editPage, &text_20, GREY, 90);
+  lv_label_set_text(addLabel(editPage, &text_20, WHITE, 138), CONFIRM_HINT);
+}
+
+static void buildSummaryPage() {
+  summaryPage = addCircle(374);
+  lv_label_set_text(addLabel(summaryPage, &text_28, WHITE, -110), "Eingestellt");
+  summaryProfile = addLabel(summaryPage, &text_48, AMBER, -58);
+  summaryValues = addLabel(summaryPage, &text_28, WHITE, 40);
+  lv_label_set_text(addLabel(summaryPage, &text_20, WHITE, 138), CONFIRM_HINT);
 }
 
 void screenBegin() {
@@ -70,12 +96,15 @@ void screenBegin() {
   lv_obj_set_style_border_color(track, lv_color_hex(0x26302A), 0);
   buildShotPage();
   buildListPage();
+  buildEditPage();
+  buildSummaryPage();
   dot = addCircle(40);
   lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
 }
 
 static void showPage(lv_obj_t *page) {
-  lv_obj_add_flag(page == shotPage ? listPage : shotPage, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_t *pages[] = {shotPage, listPage, editPage, summaryPage};
+  for (lv_obj_t *other : pages) if (other != page) lv_obj_add_flag(other, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(page, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -90,8 +119,10 @@ void showShot(const Controls &c, const Shot &shot) {
   showPage(shotPage);
   lv_label_set_text(profileBadge, profile.name);
   lv_label_set_text_fmt(distanceLabel, "%d m", c.distance);
-  lv_label_set_text_fmt(basisLabel, "%d°   %d hPa", c.angle, c.pressure);
-  setColor(basisLabel, c.angle == 0 ? GREY : AMBER);
+  lv_label_set_text_fmt(basisLabel, "%d°   %d hPa   %d °C", c.angle, c.pressure, c.temperature);
+  // gelb = nicht waagrecht oder andere Luft als beim Einschießen, also ein anderes Ergebnis als in der einfachen Ansicht der App
+  bool standard = c.angle == 0 && c.pressure == lroundf(profile.zeroPressureHpa) && c.temperature == lroundf(profile.zeroTempC);
+  setColor(basisLabel, standard ? GREY : AMBER);
   if (!shot.reached) {
     lv_label_set_text(clicksLabel, "--");
     lv_label_set_text(directionLabel, "nicht erreicht");
@@ -108,53 +139,95 @@ void showShot(const Controls &c, const Shot &shot) {
   setColor(detailLabel, transonic ? RED : GREY);
 }
 
-static const char *BRIGHTNESS_NAMES[] = {"dunkel", "mittel", "hell"};
-
 static void formatValue(const Controls &c, Row row, char *text, size_t size) {
   switch (row) {
     case Row::PROFILE: snprintf(text, size, "%s", PROFILES[c.profile].name); break;
     case Row::PRESSURE: snprintf(text, size, "%d hPa", c.pressure); break;
+    case Row::TEMPERATURE: snprintf(text, size, "%d °C", c.temperature); break;
     case Row::DISTANCE: snprintf(text, size, "%d m", c.distance); break;
     case Row::ANGLE: snprintf(text, size, "%d°", c.angle); break;
     case Row::BRIGHTNESS: snprintf(text, size, "%s", BRIGHTNESS_NAMES[c.brightness]); break;
-    case Row::DONE: snprintf(text, size, "Fertig"); break;
+    case Row::DONE: snprintf(text, size, "%s", NAMES[(int)row]); break;
   }
 }
 
-static void showHint(const Controls &c) {
-  lv_label_set_text(hintLabel, "");
-  if (c.row == Row::PROFILE) lv_label_set_text_fmt(hintLabel, "Einschuss %d m", (int)lroundf(PROFILES[c.profile].zeroRangeM));
-  if (c.row == Row::DONE) lv_label_set_text(hintLabel, "tippen");
-  // Fängt den typischen Fehler ab: Wetterdienste nennen den Druck auf Meereshöhe
-  int altitude = lroundf(altitudeFromPressure(c.pressure) / 50) * 50;
-  if (c.row == Row::PRESSURE) lv_label_set_text_fmt(hintLabel, "entspricht %d m Seehöhe", altitude);
+static void placeRowLabel(lv_obj_t *label, const char *text, const lv_font_t *font, uint32_t color, lv_opa_t opacity, int y) {
+  lv_label_set_text(label, text);
+  lv_obj_set_style_text_font(label, font, 0);
+  setColor(label, color);
+  lv_obj_set_style_text_opa(label, opacity, 0);
+  lv_obj_align(label, LV_ALIGN_CENTER, 0, y);
 }
 
-void showList(const Controls &c) {
-  static const char *NAMES[] = {"Profil", "Luftdruck", "Entfernung", "Winkel", "Helligkeit", ""};
-  static const int ROW_HEIGHT = 26;
-  static const int LOWEST_ROW_Y = 160;  // weiter außen läge die Zeile unter dem Ring
-  int firstRowY = c.row == Row::DONE ? 54 : 86;  // ohne Namen über dem Wert ist mehr Platz
-  int selected = (int)c.row;
-  char value[32];
+// Zeilen wie auf einem Zylinder: zum Rand hin enger, kleiner und blasser. away: Zeilen unter der Mitte
+static void placeRow(int i, float away, const char *name, const char *value) {
+  static const float CYLINDER_RADIUS = 150, RAD_PER_ROW = 0.63f;
+  int y = lroundf(CYLINDER_RADIUS * sinf(away * RAD_PER_ROW));
+  lv_opa_t opacity = lroundf(255 * (0.6f + 0.4f * fmaxf(cosf(away * RAD_PER_ROW), 0)));
+  bool valueOnly = name[0] == 0;
+  if (fabsf(away) < 0.5f) {
+    placeRowLabel(rowNames[i], name, &text_28, WHITE, opacity, y - 32);
+    placeRowLabel(rowValues[i], value, &text_48, AMBER, opacity, valueOnly ? y : y + 10);
+  } else if (fabsf(away) < 1.5f) {
+    placeRowLabel(rowNames[i], name, &text_20, GREY, opacity, y - 14);
+    placeRowLabel(rowValues[i], value, &text_28, GREY, opacity, valueOnly ? y : y + 12);
+  } else {
+    const char *text = fabsf(away) > 2.4f ? "" : valueOnly ? value : name;
+    placeRowLabel(rowNames[i], text, &text_20, GREY, opacity, y);
+    lv_label_set_text(rowValues[i], "");
+  }
+}
+
+void showList(const Controls &c, int draggedDown) {
+  float position = Controls::scrolled((int)c.row, ROW_COUNT, draggedDown);
   showPage(listPage);
   for (int i = 0; i < ROW_COUNT; i++) {
+    char value[32];
     formatValue(c, (Row)i, value, sizeof(value));
-    if (i == selected) {
-      lv_label_set_text(rowLabels[i], "");
-      lv_label_set_text(nameLabel, NAMES[i]);
-      lv_label_set_text(valueLabel, value);
-      continue;
-    }
-    int away = abs(i - selected);
-    int y = firstRowY + (away - 1) * ROW_HEIGHT;
-    if (c.row == Row::ANGLE && i > selected) y += 22;  // Platz für den zweizeiligen Hinweis
-    if (y > LOWEST_ROW_Y) lv_label_set_text(rowLabels[i], "");
-    else if (i == (int)Row::PROFILE || i == (int)Row::DONE) lv_label_set_text(rowLabels[i], value);  // erklärt sich selbst
-    else lv_label_set_text_fmt(rowLabels[i], "%s  %s", NAMES[i], value);
-    lv_obj_align(rowLabels[i], LV_ALIGN_CENTER, 0, i < selected ? -y : y);
+    placeRow(i, i - position, (Row)i == Row::DONE ? "" : NAMES[i], value);
   }
-  showHint(c);
+}
+
+void showProfiles(const Controls &c, int draggedDown) {
+  float position = Controls::scrolled(c.profile, PROFILE_COUNT, draggedDown);
+  showPage(listPage);
+  for (int i = 0; i < ROW_COUNT; i++) {
+    lv_label_set_text(rowNames[i], "");
+    lv_label_set_text(rowValues[i], "");
+  }
+  for (int i = 0; i < PROFILE_COUNT; i++) placeRow(i, i - position, "", PROFILES[i].name);
+}
+
+void showSummary(const Controls &c) {
+  const Profile &p = PROFILES[c.profile];
+  showPage(summaryPage);
+  lv_label_set_text(summaryProfile, p.name);
+  lv_label_set_text_fmt(summaryValues, "Einschuss %d m\n%d hPa, %d °C\nEntfernung %d m\nWinkel %d°", (int)lroundf(p.zeroRangeM),
+                        c.pressure, c.temperature, c.distance, c.angle);
+}
+
+static void showNumber(int value, const char *unit) {
+  lv_label_set_text_fmt(numberLabel, "%d", value);
+  lv_label_set_text(unitLabel, unit);
+}
+
+void showEdit(const Controls &c) {
+  showPage(editPage);
+  lv_label_set_text(titleLabel, NAMES[(int)c.row]);
+  for (lv_obj_t *label : {wordLabel, numberLabel, unitLabel, hintLabel}) lv_label_set_text(label, "");
+  if (c.row == Row::PRESSURE) {
+    showNumber(c.pressure, "hPa am Standort");
+    // Fängt den typischen Fehler ab: Wetterdienste nennen den Druck auf Meereshöhe
+    int altitude = lroundf(altitudeFromPressure(c.pressure) / 50) * 50;
+    lv_label_set_text_fmt(hintLabel, "entspricht %d m Seehöhe", altitude);
+  }
+  if (c.row == Row::TEMPERATURE) {
+    showNumber(c.temperature, "°C Luft");
+    lv_label_set_text_fmt(hintLabel, "eingeschossen bei %d °C", (int)lroundf(PROFILES[c.profile].zeroTempC));
+  }
+  if (c.row == Row::DISTANCE) showNumber(c.distance, "Meter");
+  if (c.row == Row::ANGLE) showNumber(c.angle, "Grad");
+  if (c.row == Row::BRIGHTNESS) lv_label_set_text(wordLabel, BRIGHTNESS_NAMES[c.brightness]);
 }
 
 void showTilt(int deg, bool sensorOk) {

@@ -8,11 +8,11 @@ static void compareWithApp() {
   FILE *file = fopen("test/cases.txt", "r");
   assert(file);
   int model, rows = 0;
-  float bc, v0, sight, zeroRange, zeroHeight, temp, pressure, look, now, distance, mrad, mach;
+  float bc, v0, sight, zeroRange, zeroHeight, temp, pressure, look, now, nowTemp, distance, mrad, mach;
   float worstMrad = 0, worstCm = 0;
-  while (fscanf(file, "%d %f %f %f %f %f %f %f %f %f %f %f %f", &model, &bc, &v0, &sight, &zeroRange, &zeroHeight, &temp, &pressure, &look, &now, &distance, &mrad, &mach) == 13) {
+  while (fscanf(file, "%d %f %f %f %f %f %f %f %f %f %f %f %f %f", &model, &bc, &v0, &sight, &zeroRange, &zeroHeight, &temp, &pressure, &look, &now, &nowTemp, &distance, &mrad, &mach) == 14) {
     Profile p = {"", model == 7 ? DragModel::G7 : DragModel::G1, bc, v0, sight, zeroRange, zeroHeight, temp, pressure, ClickUnit::MRAD, 0.1f};
-    Shot shot = solve(p, zeroAngle(p), {distance, look, now});
+    Shot shot = solve(p, zeroAngle(p), {distance, look, now, nowTemp});
     rows++;
     assert(shot.reached == (mrad != 9999));
     if (!shot.reached) continue;
@@ -28,10 +28,10 @@ static void compareWithApp() {
 // Abgelesen von Strelok Pro, siehe test/strelok.test.mjs der App
 static void compareWithStrelok() {
   struct { int profile; float distance, look, cm, clicks; } cases[] = {
-      {1, 437, -3, 64, 29}, {1, 500, 16, 91, 36}, {2, 500, 16, 106, 29}, {3, 500, 16, 83, 23}};
+      {0, 437, -3, 64, 29}, {0, 500, 16, 91, 36}, {1, 500, 16, 106, 29}, {2, 500, 16, 83, 23}};
   for (auto &c : cases) {
     const Profile &p = PROFILES[c.profile];
-    Shot shot = solve(p, zeroAngle(p), {c.distance, c.look, 850});
+    Shot shot = solve(p, zeroAngle(p), {c.distance, c.look, 850, 15});
     printf("%s %.0f m %.0f°: %.1f cm, %.1f Klicks (Strelok %.0f, %.0f)\n", p.name, c.distance, c.look, -shot.dropCm, toClicks(p, shot.elevationMrad), c.cm, c.clicks);
     assert(fabsf(-shot.dropCm - c.cm) < 1 && lroundf(toClicks(p, shot.elevationMrad)) == c.clicks);
   }

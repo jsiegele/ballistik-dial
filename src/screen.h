@@ -5,5 +5,8 @@
 void screenBegin();
 void showRing(float fingerDeg, bool turning);
 void showShot(const Controls &controls, const Shot &shot);
-void showList(const Controls &controls);
-void showTilt(int deg, bool sensorOk);  // gemessene Neigung in der Winkel-Zeile
+void showSummary(const Controls &controls);
+void showList(const Controls &controls, int draggedDown);
+void showProfiles(const Controls &controls, int draggedDown);
+void showEdit(const Controls &controls);
+void showTilt(int deg, bool sensorOk);  // gemessene Neigung beim Einstellen des Winkels

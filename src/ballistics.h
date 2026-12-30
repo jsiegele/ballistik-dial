@@ -1,6 +1,6 @@
 #pragma once
-// Rechenkern der Ballistik-App, beschränkt auf die einfache Ansicht: Höhe ohne Wind,
-// Temperatur wie beim Einschießen. Ohne Wind und Erdrotation bleibt die Bahn in einer Ebene.
+// Rechenkern der Ballistik-App, beschränkt auf die Höhe ohne Wind. Die Temperatur wirkt nur auf die Luft,
+// nicht auf das Pulver. Ohne Wind und Erdrotation bleibt die Bahn in einer Ebene.
 
 enum class DragModel { G1, G7 };
 enum class ClickUnit { MRAD, MOA };
@@ -9,7 +9,7 @@ struct Profile {
   const char *name;
   DragModel dragModel;
   float bc;
-  float v0;  // m/s bei der Temperatur vom Einschießen
+  float v0;  // m/s
   float sightHeightCm;
   float zeroRangeM;
   float zeroHeightCm;
@@ -23,6 +23,7 @@ struct Conditions {
   float distance;  // m, schräg gemessen
   float lookAngleDeg;
   float pressureHpa;  // am Standort, nicht auf Meereshöhe umgerechnet
+  float tempC;
 };
 
 struct Shot {

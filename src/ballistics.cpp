@@ -44,10 +44,10 @@ static float dragCoefficient(const Air &air, float mach) {
   return a.cd + (b.cd - a.cd) * (mach - a.mach) / (b.mach - a.mach);
 }
 
-static Air airFor(const Profile &p, float pressureHpa, float humidityPct) {
+static Air airFor(const Profile &p, float tempC, float pressureHpa, float humidityPct) {
   Air air;
-  air.k = airDensity(p.zeroTempC, pressureHpa, humidityPct) * PI_F / (8 * p.bc * LB_PER_IN2_TO_KG_PER_M2);
-  air.tempC = p.zeroTempC;
+  air.k = airDensity(tempC, pressureHpa, humidityPct) * PI_F / (8 * p.bc * LB_PER_IN2_TO_KG_PER_M2);
+  air.tempC = tempC;
   bool g7 = p.dragModel == DragModel::G7;
   air.table = g7 ? G7 : G1;
   air.tableSize = g7 ? sizeof(G7) / sizeof(G7[0]) : sizeof(G1) / sizeof(G1[0]);
@@ -95,7 +95,7 @@ static Hit fly(const Profile &p, const Air &air, float barrelAngle, float lookAn
 }
 
 float zeroAngle(const Profile &p) {
-  Air air = airFor(p, p.zeroPressureHpa, 0);  // wie die App: beim Einschießen ohne Luftfeuchte
+  Air air = airFor(p, p.zeroTempC, p.zeroPressureHpa, 0);  // wie die App: beim Einschießen ohne Luftfeuchte
   float angle = 0;
   for (int i = 0; i < 20; i++) {
     float miss = fly(p, air, angle, 0, p.zeroRangeM).height - p.zeroHeightCm / 100;
@@ -107,9 +107,9 @@ float zeroAngle(const Profile &p) {
 
 Shot solve(const Profile &p, float zeroAngle, const Conditions &c) {
   float lookAngle = c.lookAngleDeg * PI_F / 180;
-  Hit hit = fly(p, airFor(p, c.pressureHpa, 50), lookAngle + zeroAngle, lookAngle, c.distance);
+  Hit hit = fly(p, airFor(p, c.tempC, c.pressureHpa, 50), lookAngle + zeroAngle, lookAngle, c.distance);
   if (!hit.reached) return {false, 0, 0, 0};
-  return {true, -hit.height / c.distance * 1000, hit.height * 100, hit.v / speedOfSound(p.zeroTempC)};
+  return {true, -hit.height / c.distance * 1000, hit.height * 100, hit.v / speedOfSound(c.tempC)};
 }
 
 float toClicks(const Profile &p, float mrad) {

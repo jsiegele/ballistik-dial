@@ -18,6 +18,7 @@ static Tilt tilt;
 static float barrelAngle = 0;  // zum Profil appliedProfile
 static int appliedProfile = -1;
 static int appliedBrightness = -1;
+static int savedPressure = 0;  // 0 = noch nie von Hand gestellt
 
 static bool measureTilt(int *deg) {
   float g[3];
@@ -43,7 +44,7 @@ static void applyProfile() {
   if (controls.profile == appliedProfile) return;
   appliedProfile = controls.profile;
   barrelAngle = zeroAngle(PROFILES[appliedProfile]);
-  storage.putInt("profil", appliedProfile);
+  storage.putString("profilname", PROFILES[appliedProfile].name);
 }
 
 static void applyBrightness() {
@@ -53,28 +54,62 @@ static void applyBrightness() {
   setBrightness(LEVELS[appliedBrightness]);
 }
 
+static int savedProfile() {
+  String name = storage.getString("profilname", "");
+  for (int i = 0; i < PROFILE_COUNT; i++) {
+    if (name == PROFILES[i].name) return i;
+  }
+  return 0;
+}
+
+static void loadPressure() {
+  savedPressure = storage.getInt("luftdruck", 0);
+  if (savedPressure != 0) controls.setPressure(savedPressure);
+}
+
+static void savePressure() {
+  if (!controls.pressureSet || controls.pressure == savedPressure) return;
+  savedPressure = controls.pressure;
+  storage.putInt("luftdruck", savedPressure);
+}
+
+static void showScrolled(int draggedDown) {
+  if (controls.page == Page::LIST) showList(controls, draggedDown);
+  else showProfiles(controls, draggedDown);
+}
+
 static void updateScreen() {
   applyBrightness();
-  if (controls.listOpen) {
-    showList(controls);
+  if (controls.page != Page::EDIT) savePressure();  // erst bestätigt, nicht bei jeder Raste
+  if (controls.page == Page::SUMMARY) {
+    showSummary(controls);
+    return;
+  }
+  if (controls.scrollable()) {
+    showScrolled(0);
+    return;
+  }
+  if (controls.page == Page::EDIT) {
+    showEdit(controls);
     updateTilt();
     return;
   }
   applyProfile();
   const Profile &profile = PROFILES[controls.profile];
-  Shot shot = solve(profile, barrelAngle, {(float)controls.distance, (float)controls.angle, (float)controls.pressure});
+  Shot shot = solve(profile, barrelAngle, {(float)controls.distance, (float)controls.angle, (float)controls.pressure, (float)controls.temperature});
   showShot(controls, shot);
-  Serial.printf("%s, %d m, %d Grad, %d hPa: %.2f Klicks, %.1f cm\n", profile.name, controls.distance, controls.angle,
-                controls.pressure, toClicks(profile, shot.elevationMrad), shot.dropCm);
+  Serial.printf("%s, %d m, %d Grad, %d hPa, %d C: %.2f Klicks, %.1f cm\n", profile.name, controls.distance, controls.angle,
+                controls.pressure, controls.temperature, toClicks(profile, shot.elevationMrad), shot.dropCm);
 }
 
-static void finishTaps(int count) {
-  controls.taps(count);
+static void finishTaps(int count, int below) {
+  controls.taps(count, below);
   updateScreen();
 }
 
-static void finishSwipe(Swipe direction) {
-  controls.swipe(direction);
+static void finishSwipe(Swipe direction, int draggedDown) {
+  if (direction == Swipe::SIDEWAYS) controls.swipeSideways();
+  if (direction == Swipe::VERTICAL) controls.scroll(draggedDown);
   updateScreen();
 }
 
@@ -91,7 +126,7 @@ static void handleTouch() {
   uint32_t now = millis();
   if (readTouch(&x, &y)) {
     misses = 0;
-    if (controls.ringActive()) {  // bei "Fertig" soll auch der Punkt stehen bleiben
+    if (controls.ringActive()) {  // wo es nichts zu stellen gibt, soll auch der Punkt stehen bleiben
       Turn turn = ring.touch(x, y, controls.detentDeg(), now);
       if (turn.detents != 0) {
         controls.turn(turn);
@@ -99,6 +134,10 @@ static void handleTouch() {
       }
     }
     if (center.touch(x, y, Ring::radius(x, y) < Ring::INNER_RADIUS, now)) finishHold();
+    if (controls.scrollable() && center.fromCenter) {
+      Offset d = center.dragged(tilt.turns);
+      showScrolled(abs(d.down) >= abs(d.right) ? d.down : 0);
+    }
   } else if (++misses == 3) {  // der Touch-Chip lässt vereinzelt eine Abfrage aus
     ring.release();
 #ifdef SCREENSHOT
@@ -109,22 +148,23 @@ static void handleTouch() {
     }
 #endif
     Swipe swipe = center.release(tilt.turns, now);
+    if (swipe == Swipe::NONE && controls.scrollable()) showScrolled(0);  // angefangenes Ziehen zurücknehmen
     if (swipe != Swipe::NONE) {
-      finishSwipe(swipe);
-      Serial.printf("Wisch nach %s, Zeile %d\n", swipe == Swipe::UP ? "oben" : "unten", (int)controls.row);
+      finishSwipe(swipe, center.dragged(tilt.turns).down);
+      Serial.printf("Wisch %s, Seite %d, Zeile %d\n", swipe == Swipe::SIDEWAYS ? "seitlich" : "senkrecht", (int)controls.page, (int)controls.row);
     }
   }
   int count = center.finishedTaps(now);
-  if (count > 0) finishTaps(count);
+  if (count > 0) finishTaps(count, toView(center.lastX - Ring::CENTER, center.lastY - Ring::CENTER, tilt.turns).down);
   showRing(ring.dotDeg - tilt.turns * 90, ring.turning);
 }
 
 // Prüft die Rechnung auf dem Chip selbst; Sollwerte aus Strelok Pro: 29, 36, 29, 23 Klicks
 static void printSelfTest() {
-  struct { int profile; float distance, look; } shots[] = {{1, 437, -3}, {1, 500, 16}, {2, 500, 16}, {3, 500, 16}};
+  struct { int profile; float distance, look; } shots[] = {{0, 437, -3}, {0, 500, 16}, {1, 500, 16}, {2, 500, 16}};
   for (auto &s : shots) {
     const Profile &p = PROFILES[s.profile];
-    Shot shot = solve(p, zeroAngle(p), {s.distance, s.look, 850});
+    Shot shot = solve(p, zeroAngle(p), {s.distance, s.look, 850, 15});
     Serial.printf("Selbsttest %s %.0f m: %.2f Klicks\n", p.name, s.distance, toClicks(p, shot.elevationMrad));
   }
 }
@@ -140,14 +180,16 @@ static void sendScreenshot() {
   free(pixels);
 }
 
-// Fernbedienung zum Prüfen: 1-3 = so oft tippen, + und - = eine Raste, H = lang drücken, O und U = nach oben und unten wischen, B = andere App, S = Foto
+// Fernbedienung zum Prüfen: 1-3 = so oft tippen, + und - = eine Raste, H = lang drücken, O und U = nach oben und unten wischen, W = seitlich, Z = Liste halb gezogen, B = andere App, S = Foto
 static void handleSerial() {
   if (!Serial.available()) return;
   char command = Serial.read();
-  if (command >= '1' && command <= '3') finishTaps(command - '0');
+  if (command >= '1' && command <= '3') finishTaps(command - '0', 0);
   if (command == 'H') finishHold();
-  if (command == 'O') finishSwipe(Swipe::UP);
-  if (command == 'U') finishSwipe(Swipe::DOWN);
+  if (command == 'O') finishSwipe(Swipe::VERTICAL, -80);
+  if (command == 'U') finishSwipe(Swipe::VERTICAL, 80);
+  if (command == 'W') finishSwipe(Swipe::SIDEWAYS, 0);
+  if (command == 'Z') showScrolled(-32);
   if (command == '+' || command == '-') {
     controls.turn({command == '+' ? 1 : -1, false});
     updateScreen();
@@ -165,8 +207,8 @@ void setup() {
   screenBegin();
   printSelfTest();
   storage.begin("ballistik");
-  int saved = storage.getInt("profil", 0);
-  controls.selectProfile(saved < PROFILE_COUNT ? saved : 0);
+  controls.selectProfile(savedProfile());
+  loadPressure();
   updateScreen();
 }
 
