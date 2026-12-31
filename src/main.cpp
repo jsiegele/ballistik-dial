@@ -107,9 +107,8 @@ static void finishTaps(int count, int below) {
   updateScreen();
 }
 
-static void finishSwipe(Swipe direction, int draggedDown) {
-  if (direction == Swipe::SIDEWAYS) controls.swipeSideways();
-  if (direction == Swipe::VERTICAL) controls.scroll(draggedDown);
+static void finishSwipe(int draggedDown) {
+  controls.scroll(draggedDown);
   updateScreen();
 }
 
@@ -147,12 +146,8 @@ static void handleTouch() {
       Serial.printf("FINGER von %d,%d nach %d,%d Drehung %d, g %.2f %.2f %.2f\n", center.startX, center.startY, center.lastX, center.lastY, tilt.turns, g[0], g[1], g[2]);
     }
 #endif
-    Swipe swipe = center.release(tilt.turns, now);
-    if (swipe == Swipe::NONE && controls.scrollable()) showScrolled(0);  // angefangenes Ziehen zurücknehmen
-    if (swipe != Swipe::NONE) {
-      finishSwipe(swipe, center.dragged(tilt.turns).down);
-      Serial.printf("Wisch %s, Seite %d, Zeile %d\n", swipe == Swipe::SIDEWAYS ? "seitlich" : "senkrecht", (int)controls.page, (int)controls.row);
-    }
+    if (center.release(tilt.turns, now)) finishSwipe(center.dragged(tilt.turns).down);
+    else if (controls.scrollable()) showScrolled(0);  // angefangenes Ziehen zurücknehmen
   }
   int count = center.finishedTaps(now);
   if (count > 0) finishTaps(count, toView(center.lastX - Ring::CENTER, center.lastY - Ring::CENTER, tilt.turns).down);
@@ -180,15 +175,14 @@ static void sendScreenshot() {
   free(pixels);
 }
 
-// Fernbedienung zum Prüfen: 1-3 = so oft tippen, + und - = eine Raste, H = lang drücken, O und U = nach oben und unten wischen, W = seitlich, Z = Liste halb gezogen, B = andere App, S = Foto
+// Fernbedienung zum Prüfen: 1-3 = so oft tippen, + und - = eine Raste, H = lang drücken, O und U = nach oben und unten wischen, Z = Liste halb gezogen, B = andere App, S = Foto
 static void handleSerial() {
   if (!Serial.available()) return;
   char command = Serial.read();
   if (command >= '1' && command <= '3') finishTaps(command - '0', 0);
   if (command == 'H') finishHold();
-  if (command == 'O') finishSwipe(Swipe::VERTICAL, -80);
-  if (command == 'U') finishSwipe(Swipe::VERTICAL, 80);
-  if (command == 'W') finishSwipe(Swipe::SIDEWAYS, 0);
+  if (command == 'O') finishSwipe(-80);
+  if (command == 'U') finishSwipe(80);
   if (command == 'Z') showScrolled(-32);
   if (command == '+' || command == '-') {
     controls.turn({command == '+' ? 1 : -1, false});

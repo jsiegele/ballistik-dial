@@ -68,8 +68,6 @@ static void buildListPage() {
   }
 }
 
-static const char *CONFIRM_HINT = "tippen / wischen = OK";
-
 static void buildEditPage() {
   editPage = addCircle(374);
   titleLabel = addLabel(editPage, &text_28, WHITE, -118);
@@ -77,7 +75,7 @@ static void buildEditPage() {
   numberLabel = addLabel(editPage, &digits_120, AMBER, -24);
   unitLabel = addLabel(editPage, &text_28, AMBER, 46);
   hintLabel = addLabel(editPage, &text_20, GREY, 90);
-  lv_label_set_text(addLabel(editPage, &text_20, WHITE, 138), CONFIRM_HINT);
+  lv_label_set_text(addLabel(editPage, &text_20, WHITE, 138), "hoch / runter = fein\ntippen = OK");
 }
 
 static void buildSummaryPage() {
@@ -85,7 +83,7 @@ static void buildSummaryPage() {
   lv_label_set_text(addLabel(summaryPage, &text_28, WHITE, -110), "Eingestellt");
   summaryProfile = addLabel(summaryPage, &text_48, AMBER, -58);
   summaryValues = addLabel(summaryPage, &text_28, WHITE, 40);
-  lv_label_set_text(addLabel(summaryPage, &text_20, WHITE, 138), CONFIRM_HINT);
+  lv_label_set_text(addLabel(summaryPage, &text_20, WHITE, 138), "tippen = OK");
 }
 
 void screenBegin() {

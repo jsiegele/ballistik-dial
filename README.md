@@ -7,9 +7,10 @@ Klick-Rechner für das Waveshare ESP32-S3-Touch-AMOLED-1.43. Der Rechenkern stam
 
 ## Bedienung
 
-- Schussanzeige: am Ring drehen = Entfernung, 2× tippen = Winkel, 3× tippen = Menü, lang drücken = Zusammenfassung
-- Menü und Profile: nach oben oder unten ziehen, tippen oder seitlich wischen = auswählen
-- Einstellen: am Ring drehen, tippen oder seitlich wischen = bestätigen; beim Winkel übernimmt langes Drücken die Neigung
+- Schussanzeige: am Ring drehen = Entfernung, hoch oder runter wischen = 5 m mehr oder weniger, 2× tippen = Winkel, 3× tippen = Menü, lang drücken = Zusammenfassung
+- Menü und Profile: nach oben oder unten ziehen, tippen = auswählen
+- Einstellen: am Ring drehen, hoch oder runter wischen = fein (Entfernung 5 m, sonst 1), tippen = bestätigen;
+  beim Winkel übernimmt langes Drücken die Neigung
 - BOOT-Taste: wechselt zur Nachtuhr, die im zweiten App-Bereich liegt (0x650000, eigenes Projekt)
 
 Die Profile stehen in `src/profiles.h`.

@@ -2,8 +2,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-enum class Swipe { NONE, SIDEWAYS, VERTICAL };
-
 struct Offset {
   int right, down;
 };
@@ -19,7 +17,6 @@ struct CenterPress {
   static const uint32_t HOLD_MS = 700;
   static const uint32_t TAP_GAP_MS = 350;  // so lange wird auf den nächsten Tipper gewartet
   static const int MAX_MOVE = 55;  // gemessen: beim Tippen rollt der Finger bis zu 45 Bildpunkte
-  static const int MIN_SWIPE = 70;
 
   bool armed = false;
   bool touching = false;
@@ -49,26 +46,20 @@ struct CenterPress {
     return true;
   }
 
-  Swipe release(int quarterTurns, uint32_t nowMs) {
-    Swipe swipe = touching && fromCenter ? swipeDirection(quarterTurns) : Swipe::NONE;
+  // true, wenn senkrecht gewischt wurde
+  bool release(int quarterTurns, uint32_t nowMs) {
+    Offset d = dragged(quarterTurns);
+    bool swiped = touching && fromCenter && abs(d.down) > MAX_MOVE && abs(d.down) >= abs(d.right);
     if (touching && armed) {
       taps++;
       lastTapMs = nowMs;
     }
     touching = false;
     armed = false;
-    return swipe;
+    return swiped;
   }
 
   Offset dragged(int quarterTurns) const { return toView(lastX - startX, lastY - startY, quarterTurns); }
-
-  Swipe swipeDirection(int quarterTurns) const {
-    Offset d = dragged(quarterTurns);
-    int right = abs(d.right), down = abs(d.down);
-    if (right >= MIN_SWIPE && right >= 2 * down) return Swipe::SIDEWAYS;
-    if (down > MAX_MOVE && down >= right) return Swipe::VERTICAL;
-    return Swipe::NONE;
-  }
 
   // Anzahl der Tipper, sobald die Folge zu Ende ist, sonst 0
   int finishedTaps(uint32_t nowMs) {

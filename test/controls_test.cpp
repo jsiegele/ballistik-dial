@@ -64,23 +64,21 @@ static void testList() {
   assert(c.page == Page::LIST);  // unter der letzten Zeile ist nichts
   c.taps(1, -90);
   assert(c.editing(Row::BRIGHTNESS));  // auf die Nachbarzeile getippt
-  c.swipeSideways();
+  c.taps(1, 0);
   c.scroll(-80);
   c.taps(1, 0);
   assert(c.page == Page::SUMMARY);  // Fertig
   c.taps(1, 0);
   assert(c.page == Page::SHOOT);
-  c.swipeSideways();
-  assert(c.page == Page::SHOOT);
   c.taps(3, 0);
-  c.swipeSideways();
-  assert(c.editing(Row::PROFILE));  // Wischen öffnet wie Tippen
   c.taps(1, 0);
-  assert(c.page == Page::LIST);  // Tippen bestätigt wie Wischen
+  assert(c.editing(Row::PROFILE));
+  c.taps(1, 0);
+  assert(c.page == Page::LIST);
   c.scroll(-500);
-  c.swipeSideways();
+  c.taps(1, 0);
   assert(c.page == Page::SUMMARY);
-  c.swipeSideways();
+  c.taps(1, 0);
   assert(c.page == Page::SHOOT);
 }
 
@@ -106,17 +104,17 @@ static void testEdit() {
   drag(c, 0, 63, 60);
   c.hold(5);
   assert(c.pressure == 855 && c.profile == 2 && c.angle == 0);  // lang drücken wirkt nur beim Winkel
-  c.swipeSideways();
+  c.taps(1, 0);
   c.openRow((int)Row::TEMPERATURE);
   drag(c, 0, -273, 60);
   assert(c.temperature == -7);
   drag(c, 0, -720, 600);
   assert(c.temperature == -30);
-  c.swipeSideways();
+  c.taps(1, 0);
   c.openRow((int)Row::DISTANCE);
   drag(c, 0, 63, 60);
   assert(c.distance == 250 && c.mayRotate());
-  c.swipeSideways();
+  c.taps(1, 0);
   c.openRow((int)Row::BRIGHTNESS);
   drag(c, 0, -30, 60);
   assert(c.brightness == 2);  // kleine Bewegung verstellt nichts
@@ -124,7 +122,7 @@ static void testEdit() {
   assert(c.brightness == 1);
   drag(c, 0, -300, 600);
   assert(c.brightness == 0);
-  c.swipeSideways();
+  c.taps(1, 0);
   c.openRow((int)Row::DONE);
   c.taps(1, 0);
   assert(c.page == Page::SHOOT);
@@ -134,25 +132,24 @@ static void testEdit() {
   assert(c.pressure == 855 && c.temperature == -30);  // eigene Werte bleiben
 }
 
-static Swipe swipe(int dx, int dy, int turns, bool inCenter = true) {
+static bool swiped(int dx, int dy, int turns, bool inCenter = true) {
   CenterPress p;
   p.touch(230, 230, inCenter, 0);
   p.touch(230 + dx, 230 + dy, inCenter, 150);
-  Swipe result = p.release(turns, 200);
+  bool result = p.release(turns, 200);
   assert(p.finishedTaps(1000) == 0);
   return result;
 }
 
 static void testSwipe() {
-  assert(swipe(10, -90, 0) == Swipe::VERTICAL);
-  assert(swipe(0, 57, 0) == Swipe::VERTICAL);
-  assert(swipe(90, 10, 0) == Swipe::SIDEWAYS);
-  assert(swipe(-90, 10, 2) == Swipe::SIDEWAYS);
-  assert(swipe(63, 0, 0) == Swipe::NONE);  // zu kurz, aber zu weit für einen Tipper
-  assert(swipe(90, 60, 0) == Swipe::NONE);  // schräg
-  assert(swipe(90, 0, 1) == Swipe::VERTICAL);
-  assert(swipe(0, 90, 3) == Swipe::SIDEWAYS);
-  assert(swipe(0, 90, 0, false) == Swipe::NONE);  // im Ring begonnen
+  assert(swiped(10, -90, 0));
+  assert(swiped(0, 57, 0));
+  assert(!swiped(90, 10, 0));  // seitlich: ohne Wirkung, auch kein Tipper
+  assert(!swiped(-90, 10, 2));
+  assert(!swiped(90, 60, 0));  // schräg
+  assert(swiped(90, 0, 1));
+  assert(!swiped(0, 90, 3));
+  assert(!swiped(0, 90, 0, false));  // im Ring begonnen
   assert(toView(0, 90, 0).down == 90 && toView(-90, 0, 1).down == 90);
   assert(toView(0, -90, 2).down == 90 && toView(90, 0, 3).down == 90);
 }
@@ -166,17 +163,55 @@ static void testSummary() {
   assert(c.page == Page::SUMMARY && c.distance == 200);  // hier verstellt sich nichts
   c.taps(1, 0);
   assert(c.page == Page::SHOOT);
-  c.hold(17);
-  c.swipeSideways();
-  assert(c.page == Page::SHOOT);
   c.taps(3, 0);
   c.openRow((int)Row::PRESSURE);
-  c.swipeSideways();
+  c.taps(1, 0);
   c.openRow((int)Row::DONE);
   c.taps(1, 0);
   c.hold(0);
   c.taps(2, 0);
   assert(c.page == Page::SHOOT);  // nach einem Besuch in der Liste ebenso
+}
+
+static void testFineSteps() {
+  Controls c;
+  c.scroll(-80);
+  assert(c.distance == 205 && c.page == Page::SHOOT);
+  c.scroll(80);
+  assert(c.distance == 200);
+  c.page = Page::SUMMARY;
+  c.scroll(-80);
+  assert(c.distance == 200);
+  c.edit(Row::DISTANCE);
+  c.scroll(-80);
+  assert(c.distance == 205 && c.editing(Row::DISTANCE));
+  c.turn({1, false});
+  assert(c.distance == 215);
+  c.scroll(200);  // auch ein langer Wischer ist nur ein Schritt
+  assert(c.distance == 210);
+  c.distance = 1000;
+  c.scroll(-80);
+  assert(c.distance == 1000);
+  c.distance = 50;
+  c.scroll(80);
+  assert(c.distance == 50);
+  c.edit(Row::PRESSURE);
+  c.setPressure(850);
+  c.scroll(-80);
+  assert(c.pressure == 851 && c.distance == 50 && c.editing(Row::PRESSURE));
+  c.edit(Row::TEMPERATURE);
+  c.scroll(80);
+  assert(c.temperature == 14);
+  c.selectProfile(1);
+  assert(c.pressure == 851 && c.temperature == 14);  // auch gewischt gilt als von Hand gestellt
+  c.edit(Row::ANGLE);
+  c.scroll(80);
+  assert(c.angle == -1);
+  c.edit(Row::BRIGHTNESS);
+  c.scroll(-80);
+  assert(c.brightness == 2);
+  c.scroll(80);
+  assert(c.brightness == 1);
 }
 
 static void testAngleShortcut() {
@@ -187,7 +222,7 @@ static void testAngleShortcut() {
   assert(c.angle == 5 && c.distance == 200);
   c.hold(17);
   assert(c.angle == 17);
-  c.swipeSideways();
+  c.taps(1, 0);
   assert(c.page == Page::SHOOT && c.mayRotate());  // ohne Umweg über die Liste
 }
 
@@ -201,7 +236,7 @@ static void testTaps() {
   CenterPress rolling;  // am Gerät aufgezeichneter Tipper
   rolling.touch(266, 255, true, 0);
   rolling.touch(252, 214, true, 80);
-  assert(rolling.release(2, 100) == Swipe::NONE);
+  assert(!rolling.release(2, 100));
   assert(rolling.finishedTaps(500) == 1);
   CenterPress p;
   tap(p, 0);
@@ -233,6 +268,7 @@ int main() {
   testEdit();
   testSwipe();
   testSummary();
+  testFineSteps();
   testAngleShortcut();
   testTaps();
   puts("Bedienung: alles ok");
