@@ -6,9 +6,11 @@
 #include "controls.h"
 #include "display.h"
 #include "other_app.h"
+#include "phone.h"
 #include "press.h"
 #include "screen.h"
 #include "tilt.h"
+#include "upload.h"
 
 static Preferences storage;
 static Ring ring;
@@ -18,6 +20,8 @@ static Tilt tilt;
 static float barrelAngle = 0;  // zum Profil appliedProfile
 static int appliedProfile = -1;
 static int appliedBrightness = -1;
+static ProfileUpload upload;
+static String savedProfile;
 static int savedPressure = 0;  // 0 = noch nie von Hand gestellt
 
 static bool measureTilt(int *deg) {
@@ -40,11 +44,17 @@ static void updateTilt() {
   showTilt(deg, ok);
 }
 
-static void applyProfile() {
-  if (controls.profile == appliedProfile) return;
-  appliedProfile = controls.profile;
-  barrelAngle = zeroAngle(PROFILES[appliedProfile]);
-  storage.putString("profilname", PROFILES[appliedProfile].name);
+static void updatePhone() {
+  if (controls.editing(Row::PHONE)) showPhone(controls.phone, phoneConnected());
+}
+
+static Shot calculate() {
+  const Profile &profile = profiles.items[controls.profile];
+  if (controls.profile != appliedProfile) {
+    appliedProfile = controls.profile;
+    barrelAngle = zeroAngle(profile);
+  }
+  return solve(profile, barrelAngle, {(float)controls.distance, (float)controls.angle, (float)controls.pressure, (float)controls.temperature});
 }
 
 static void applyBrightness() {
@@ -54,12 +64,25 @@ static void applyBrightness() {
   setBrightness(LEVELS[appliedBrightness]);
 }
 
-static int savedProfile() {
-  String name = storage.getString("profilname", "");
-  for (int i = 0; i < PROFILE_COUNT; i++) {
-    if (name == PROFILES[i].name) return i;
+static int findProfile(const char *name) {
+  for (int i = 0; i < profiles.count; i++) {
+    if (strcmp(name, profiles.items[i].name) == 0) return i;
   }
   return 0;
+}
+
+static void loadProfiles() {
+  ProfileList saved;
+  if (storage.getBytes("profile1", &saved, sizeof(saved)) == sizeof(saved)) profiles = saved;
+  savedProfile = storage.getString("profilname", "");
+  controls.selectProfile(findProfile(savedProfile.c_str()));
+}
+
+static void saveProfile() {
+  const char *name = profiles.items[controls.profile].name;
+  if (savedProfile == name) return;
+  savedProfile = name;
+  storage.putString("profilname", name);
 }
 
 static void loadPressure() {
@@ -80,34 +103,70 @@ static void showScrolled(int draggedDown) {
 
 static void updateScreen() {
   applyBrightness();
-  if (controls.page != Page::EDIT) savePressure();  // erst bestätigt, nicht bei jeder Raste
-  if (controls.page == Page::SUMMARY) {
-    showSummary(controls);
-    return;
+  phoneSwitch(controls.phone);
+  if (controls.page != Page::EDIT) {  // erst bestätigt, nicht bei jeder Raste
+    savePressure();
+    saveProfile();
   }
+  Shot shot = calculate();
+  phoneSend({controls, shot});
   if (controls.scrollable()) {
     showScrolled(0);
     return;
   }
-  if (controls.page == Page::EDIT) {
-    showEdit(controls);
-    updateTilt();
-    return;
+  switch (controls.page) {
+    case Page::ASK: showAsk(); break;
+    case Page::SUMMARY: showSummary(controls); break;
+    case Page::EDIT:
+      showEdit(controls);
+      updateTilt();
+      updatePhone();
+      break;
+    default:
+      showShot(controls, shot);
+      Serial.printf("%s, %d m, %d Grad, %d hPa, %d C: %.2f Klicks, %.1f cm\n", profiles.items[controls.profile].name, controls.distance, controls.angle,
+                    controls.pressure, controls.temperature, toClicks(profiles.items[controls.profile], shot.elevationMrad), shot.dropCm);
   }
-  applyProfile();
-  const Profile &profile = PROFILES[controls.profile];
-  Shot shot = solve(profile, barrelAngle, {(float)controls.distance, (float)controls.angle, (float)controls.pressure, (float)controls.temperature});
-  showShot(controls, shot);
-  Serial.printf("%s, %d m, %d Grad, %d hPa, %d C: %.2f Klicks, %.1f cm\n", profile.name, controls.distance, controls.angle,
-                controls.pressure, controls.temperature, toClicks(profile, shot.elevationMrad), shot.dropCm);
+}
+
+static void replaceProfiles(const char *command) {
+  String current = profiles.items[controls.profile].name;
+  if (upload.commit(command, &profiles)) {
+    storage.putBytes("profile1", &profiles, sizeof(profiles));
+    appliedProfile = -1;
+    controls.selectProfile(findProfile(current.c_str()));
+  }
+  phoneSendProfiles();  // auch nach einem Fehler: die App sieht, was wirklich gespeichert ist
+  updateScreen();
+}
+
+static void handlePhone() {
+  char command[COMMAND_SIZE];
+  if (phoneReceive(command)) {
+    if (strncmp(command, "put ", 4) == 0) upload.put(command);
+    if (strncmp(command, "commit ", 7) == 0) replaceProfiles(command);
+  }
+  if (phoneAsking() != (controls.page == Page::ASK)) {
+    controls.page = phoneAsking() ? Page::ASK : Page::SHOOT;
+    updateScreen();
+  }
+  phoneLoop();
 }
 
 static void finishTaps(int count, int below) {
+  if (controls.page == Page::ASK) {
+    phoneAnswer(true);
+    return;  // handlePhone() schließt die Frage
+  }
   controls.taps(count, below);
   updateScreen();
 }
 
 static void finishSwipe(int draggedDown) {
+  if (controls.page == Page::ASK) {
+    phoneAnswer(false);
+    return;
+  }
   controls.scroll(draggedDown);
   updateScreen();
 }
@@ -158,7 +217,7 @@ static void handleTouch() {
 static void printSelfTest() {
   struct { int profile; float distance, look; } shots[] = {{0, 437, -3}, {0, 500, 16}, {1, 500, 16}, {2, 500, 16}};
   for (auto &s : shots) {
-    const Profile &p = PROFILES[s.profile];
+    const Profile &p = BUILT_IN.items[s.profile];
     Shot shot = solve(p, zeroAngle(p), {s.distance, s.look, 850, 15});
     Serial.printf("Selbsttest %s %.0f m: %.2f Klicks\n", p.name, s.distance, toClicks(p, shot.elevationMrad));
   }
@@ -201,7 +260,7 @@ void setup() {
   screenBegin();
   printSelfTest();
   storage.begin("ballistik");
-  controls.selectProfile(savedProfile());
+  loadProfiles();
   loadPressure();
   updateScreen();
 }
@@ -220,10 +279,12 @@ void loop() {
     lastTiltMs = now;
     updateRotation();
     updateTilt();
+    updatePhone();
   }
 #ifdef SCREENSHOT
   handleSerial();
 #endif
+  handlePhone();
   lv_timer_handler();
   delay(1);
 }

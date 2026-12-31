@@ -75,10 +75,10 @@ static State rk4Step(const Air &air, const State &s) {
 }
 
 // Höhe über der Visierlinie in der Schrägentfernung distance
-static Hit fly(const Profile &p, const Air &air, float barrelAngle, float lookAngle, float distance) {
+static Hit fly(const Profile &p, float v0, const Air &air, float barrelAngle, float lookAngle, float distance) {
   float h = p.sightHeightCm / 100;
   float cosL = cosf(lookAngle), sinL = sinf(lookAngle);
-  State s = {h * sinL, -h * cosL, p.v0 * cosf(barrelAngle), p.v0 * sinf(barrelAngle)};
+  State s = {h * sinL, -h * cosL, v0 * cosf(barrelAngle), v0 * sinf(barrelAngle)};
   float slant = 0;
   for (int i = 0; i < MAX_STEPS; i++) {
     State next = rk4Step(air, s);
@@ -94,11 +94,14 @@ static Hit fly(const Profile &p, const Air &air, float barrelAngle, float lookAn
   return {false, 0, 0};
 }
 
+static float muzzleVelocity(const Profile &p, float powderTempC) { return p.v0 + p.powderSens * (powderTempC - p.v0TempC); }
+
 float zeroAngle(const Profile &p) {
   Air air = airFor(p, p.zeroTempC, p.zeroPressureHpa, 0);  // wie die App: beim Einschießen ohne Luftfeuchte
+  float v0 = muzzleVelocity(p, p.zeroTempC);
   float angle = 0;
   for (int i = 0; i < 20; i++) {
-    float miss = fly(p, air, angle, 0, p.zeroRangeM).height - p.zeroHeightCm / 100;
+    float miss = fly(p, v0, air, angle, 0, p.zeroRangeM).height - p.zeroHeightCm / 100;
     if (fabsf(miss) < 1e-5f) break;
     angle -= miss / p.zeroRangeM;
   }
@@ -107,7 +110,7 @@ float zeroAngle(const Profile &p) {
 
 Shot solve(const Profile &p, float zeroAngle, const Conditions &c) {
   float lookAngle = c.lookAngleDeg * PI_F / 180;
-  Hit hit = fly(p, airFor(p, c.tempC, c.pressureHpa, 50), lookAngle + zeroAngle, lookAngle, c.distance);
+  Hit hit = fly(p, muzzleVelocity(p, c.tempC), airFor(p, c.tempC, c.pressureHpa, 50), lookAngle + zeroAngle, lookAngle, c.distance);
   if (!hit.reached) return {false, 0, 0, 0};
   return {true, -hit.height / c.distance * 1000, hit.height * 100, hit.v / speedOfSound(c.tempC)};
 }

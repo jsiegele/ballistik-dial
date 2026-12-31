@@ -63,7 +63,7 @@ static void testList() {
   c.taps(1, 90);
   assert(c.page == Page::LIST);  // unter der letzten Zeile ist nichts
   c.taps(1, -90);
-  assert(c.editing(Row::BRIGHTNESS));  // auf die Nachbarzeile getippt
+  assert(c.editing(Row::PHONE));  // auf die Nachbarzeile getippt
   c.taps(1, 0);
   c.scroll(-80);
   c.taps(1, 0);
@@ -75,7 +75,7 @@ static void testList() {
   assert(c.editing(Row::PROFILE));
   c.taps(1, 0);
   assert(c.page == Page::LIST);
-  c.scroll(-500);
+  c.scroll(-600);
   c.taps(1, 0);
   assert(c.page == Page::SUMMARY);
   c.taps(1, 0);
@@ -212,6 +212,11 @@ static void testFineSteps() {
   assert(c.brightness == 2);
   c.scroll(80);
   assert(c.brightness == 1);
+  c.edit(Row::PHONE);
+  drag(c, 0, 39, 60);
+  assert(c.phone == 1);
+  c.scroll(80);
+  assert(c.phone == 0);
 }
 
 static void testAngleShortcut() {
